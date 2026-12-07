@@ -8,9 +8,10 @@ import tempfile
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-MAIN = os.path.join(ROOT, 'src', 'main.py')
+SRC = os.path.join(ROOT, 'src')
+MAIN = os.path.join(SRC, 'main.py')
 
-sys.path.insert(0, os.path.join(ROOT, 'src'))
+sys.path.insert(0, SRC)
 
 from main import process_acrostic  # noqa: E402
 
@@ -80,9 +81,8 @@ class ScriptTest(unittest.TestCase):
 
     def test_script_reads_the_data_directory_next_to_src(self):
         with tempfile.TemporaryDirectory() as project, tempfile.TemporaryDirectory() as cwd:
-            os.mkdir(os.path.join(project, 'src'))
             os.mkdir(os.path.join(project, 'data'))
-            shutil.copy(MAIN, os.path.join(project, 'src', 'main.py'))
+            shutil.copytree(SRC, os.path.join(project, 'src'), ignore=shutil.ignore_patterns('__pycache__'))
             files = {
                 'lemmas_and_words.txt': 'ski\nzzz\n',
                 'text.txt': 'Soft kittens inspire me. Tigers hunt.',
