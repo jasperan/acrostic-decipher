@@ -11,7 +11,8 @@ happens to occur.
 - Takes letters by line, sentence and paragraph as well as by word, and last letters with `--last`.
 - Finds messages of several words, across sentences, including names that are in no dictionary.
 - Shows the text behind every hit.
-- `--expect`, `--words`, `--letters`, `--json`, `--threshold`.
+- `--expect`, `--words`, `--letters`, `--json`, `--threshold`, `--encoding`.
+- Reads UTF-8, UTF-16 and Windows-1252 files whatever the locale.
 - Can be installed as a command and imported as a Python package.
 - A benchmark, `bench/run.py`.
 

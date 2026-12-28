@@ -2,8 +2,8 @@
 
 Finds messages hidden in the first letters of a text, and tells you how likely each one is to be a coincidence.
 
-It is meant for people who have to look at a lot of text and wonder: investigators and mail screeners, literary
-scholars, puzzle and CTF players. It needs Python 3.12 or newer and nothing else, and no text leaves your machine.
+It is meant for people who have to look at text and wonder: investigators and mail screeners, literary scholars, puzzle
+and CTF players. It needs Python 3.12 or newer and nothing else, and no text leaves your machine.
 
 ![acrostic-decipher finds ESCAPE SUNDAY in the first letters of the sentences of a letter](docs/letter.svg)
 
@@ -15,6 +15,7 @@ With [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
 
 ```bash
 uv tool install git+https://github.com/jasperan/acrostic-decipher
+# or
 pipx install git+https://github.com/jasperan/acrostic-decipher
 ```
 
@@ -49,17 +50,26 @@ start and stop anywhere, may be split into words in any way, and may contain nam
 Choose them before you look at the letters, or the odds mean nothing.
 
 `--words FILE` replaces the English vocabulary with your own list, one word per line, most frequent first. That is
-also how to search in another language; any alphabet works.
+also how to search in another language written in the Latin, Greek, Cyrillic, Hebrew or Arabic alphabet.
 
 The exit status is 0 if something was found, 1 if nothing was, and 2 on an error, as with `grep`.
 
-From Python:
+### From Python
+
+```bash
+pip install git+https://github.com/jasperan/acrostic-decipher
+```
 
 ```python
-from acrostic_decipher import decipher
+from acrostic_decipher import Vocabulary, decipher
 
-for message in decipher(open("letter.txt").read()):
+text = open("letter.txt", encoding="utf-8").read()
+for message in decipher(text):
     print(message.text, message.chance, message.unit, message.positions)
+
+# Options, with their defaults except for the vocabulary. Build a vocabulary once and reuse it.
+vocabulary = Vocabulary.english(expected=["Dan", "Oslo"])
+decipher(text, by=["word", "line", "sentence", "paragraph"], last=False, threshold=1, vocabulary=vocabulary)
 ```
 
 ## What the odds mean
@@ -68,47 +78,65 @@ Any long text spells words by accident. The bundled [`examples/random.txt`](exam
 words, and its initials contain *had*, *sit*, *die*, *fist* and *gram*. Listing them would tell you nothing.
 
 So each stretch of letters gets two probabilities: that somebody spelled it on purpose, using a model of English words
-and names, and that ordinary text produced it, using how often words start with each letter. Their ratio, corrected
-for the length of the text and the number of ways it was read, gives an upper estimate of how many hits this good to
-expect by coincidence. Hits above 1 are not shown; `--threshold 0.01` is stricter. The derivation is at the top of
+and names, and that it came about by accident, taking letters at random as often as English words start with them.
+Their ratio, corrected for the length of the text and the number of ways it was read, gives an upper estimate of how
+many hits this good to expect by coincidence. Hits above 1 are not shown. The derivation is at the top of
 [`search.py`](src/acrostic_decipher/search.py).
 
-The odds say that the letters are unlikely to be an accident. They do not say who did it or why, and a text with
-regular structure can still fool them: the column headers *Jul Aug Sep Oct Nov* spell JASON.
+Real text is not random letters, which matters in two ways:
+
+- On ordinary prose the odds are far too cautious. In 6,399 innocent pages, 50 had a hit at all and 3 a hit with odds of
+  1 in 10 or better.
+- On text with a regular structure, such as tables, they can be too bold. The column headers *Jul Aug Sep Oct Nov* spell
+  JASON.
+
+The odds are per text. In a thousand innocent letters, expect around eight weak hits; for a batch like that,
+`--threshold 0.01` keeps only the strong ones. And no odds can say who did it, or why.
 
 ## How well it works
 
-Run `python3 bench/run.py` to reproduce these numbers. It downloads about 20 MB and takes a minute.
+Run `python3 bench/run.py` to reproduce these numbers. It downloads about 20 MB and takes two minutes.
+The AcrosticSleuth rows are not part of the script: they are the output of its demo command, scored by the same rule.
 
 **Whole books.** In eleven books, 2.3 million words from *Alice* to all of Shakespeare, it reports nothing. The same
-books with their words shuffled: nothing again. It reads about 115,000 words per second.
+books with their words shuffled: nothing again. It reads roughly 80,000 words per second.
 
-**Known acrostics.** On 55 [Wikisource](https://en.wikisource.org) pages with labelled acrostics it finds 51 of the
-59 that have six letters or more, and 6 of the 11 shorter ones. The misses are mostly Latin, old spelling, or damaged
-by scanning.
+**Known acrostics.** 55 [Wikisource](https://en.wikisource.org) pages come with 70 labelled acrostics. The table counts
+one as found if a hit holds at least half of it in one piece, for this tool and for
+[AcrosticSleuth](https://github.com/acrostics/acrostic-sleuth), a research tool that chose the pages:
+
+| | Found | Recovered exactly |
+|---|---|---|
+| This tool, 6 letters or more | 49 of 59 | 29 |
+| AcrosticSleuth, 6 letters or more | 48 of 59 | 30 |
+| This tool, 5 letters or fewer | 6 of 11 | 0 |
+| AcrosticSleuth, 5 letters or fewer | 3 of 11 | 0 |
+
+The misses are short words, unusual names such as CHASTELARD, and names buried in very long pages.
 
 **Length matters most.** Everyday phrases, hidden one letter per word in 160 words of a novel:
 
 | Letters in the message | Found | Recovered exactly |
 |---|---|---|
 | 5 to 7 | 38% | 38% |
-| 8 to 10 | 52% | 35% |
+| 8 to 10 | 50% | 35% |
 | 11 to 14 | 91% | 53% |
 | 15 or more | 100% | 66% |
 
-"Found" means at least half of the message was reported in one piece. A four-letter HELP
-in a long letter is not reported, because letters like that turn up by accident all the time. If you suspect one, use
-`--letters` and your own judgement.
+"Found" again means at least half of it in one piece. A four-letter HELP in a long letter is not
+reported, because letters like that turn up by accident all the time. If you suspect one, use `--letters` and your own
+judgement.
 
-It does not look for every *n*th letter, diagonals, or letters inside words.
+It does not look for messages written backwards, every *n*th letter, diagonals, or letters inside words. It reads a
+text as it is, so HTML tags or a time stamp in front of every line hide a line acrostic: remove them first.
 
 ## Related work
 
 [AcrosticSleuth](https://github.com/acrostics/acrostic-sleuth) ranks acrostics in large corpora in English, French,
-Russian and Latin, and its [paper](https://aclanthology.org/2025.findings-naacl.414) is the best introduction to the
-subject. It introduced the idea used here of comparing a language model with chance, and its labelled pages are the
-benchmark above. Use it for gigabytes of text or for those languages. This project adds odds you can read,
-messages spelled by sentences and paragraphs, and the marked-up text behind each hit.
+Russian and Latin. Its [paper](https://aclanthology.org/2025.findings-naacl.414) is the best introduction to the subject
+and the source of the idea used here, comparing a language model with chance. Use it for gigabytes of text or for those
+languages. This project adds odds you can read, messages spelled by sentences and paragraphs, and the marked-up text
+behind each hit.
 
 ## Development
 
