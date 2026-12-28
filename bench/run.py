@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / 'src'))
 
-from acrostic_decipher import Vocabulary, decipher  # noqa: E402
+from acrostic_decipher import Vocabulary, decipher
 
 CACHE = ROOT / '.cache'
 PAGES = 'https://codeload.github.com/acrostics/acrostic-sleuth/tar.gz/10c90b04bcf20a6442c85f1d8f4f709c3ba6870b'
@@ -106,31 +106,53 @@ def length_test(vocabulary: Vocabulary) -> None:
         print(f'  {group:>10} letters: found {hits / count:4.0%}, exactly {exact / count:4.0%}, of {count}')
 
 
+def calibration(vocabulary: Vocabulary) -> None:
+    levels = (1, 0.1, 0.01)
+    chances = []
+    texts = 0
+    for number in BOOKS:
+        text = book(number)
+        # Whole paragraphs, collected until there are about as many words as in a one-page letter.
+        letter: list[str] = []
+        for paragraph in text.split('\n\n'):
+            letter.append(paragraph)
+            if sum(len(p.split()) for p in letter) >= 300:
+                texts += 1
+                chances += [m.chance for m in decipher('\n\n'.join(letter), vocabulary=vocabulary)]
+                letter = []
+    print(f'\nfalse alarms in {texts:,} pages of the books, 300 words or more each')
+    for level in levels:
+        print(f'  odds of {level:g} or less: {sum(c <= level for c in chances)}, where the odds allow {texts * level:,.0f}')
+
+
 def main() -> None:
     started = time.perf_counter()
     vocabulary = Vocabulary.english()
     print(f'vocabulary loaded in {time.perf_counter() - started:.2f} s\n')
 
-    total = {'6 letters or more': [0, 0], 'shorter': [0, 0]}
+    total = {'6 letters or more': [0, 0, 0], '5 letters or fewer': [0, 0, 0]}
     missed, spurious = [], []
     pages = labelled_pages()
     for name, text, labels in pages:
         found = [m.text for m in decipher(text, vocabulary=vocabulary)]
         for label in labels:
             hit = any(matches(message, label) for message in found)
-            group = total['6 letters or more' if len(label) >= 6 else 'shorter']
+            group = total['6 letters or more' if len(label) >= 6 else '5 letters or fewer']
             group[0] += hit
             group[1] += 1
+            group[2] += label in (message.replace(' ', '').lower() for message in found)
             if not hit:
                 missed.append(f'{label.upper()} ({name})')
         spurious += [f'{m} ({name})' for m in found if not any(matches(m, label) for label in labels)]
     print(f'{len(pages)} pages with a labelled acrostic')
-    for group, (hits, count) in total.items():
-        print(f'  found {hits} of {count} acrostics of {group}')
+    for group, (hits, count, exact) in total.items():
+        print(f'  found {hits} of {count} acrostics of {group}, {exact} exactly')
     print('  missed: ' + '\n          '.join(missed))
     print('  other hits: ' + ('\n              '.join(spurious) or 'none'))
 
     length_test(vocabulary)
+
+    calibration(vocabulary)
 
     words = false_alarms = shuffled_alarms = 0
     spent = 0.0
