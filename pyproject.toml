@@ -1,6 +1,6 @@
 [project]
 name = "acrostic-decipher"
-version = "1.0.0"
+version = "1.0.1"
 description = "Find messages hidden in the first letters of a text, and the odds that they are a coincidence"
 readme = "README.md"
 license = "Apache-2.0"
@@ -19,6 +19,7 @@ classifiers = [
 
 [project.urls]
 Source = "https://github.com/jasperan/acrostic-decipher"
+Film = "https://github.com/jasperan/acrostic-decipher/blob/main/docs/film.mp4"
 Changelog = "https://github.com/jasperan/acrostic-decipher/blob/main/CHANGELOG.md"
 
 [project.scripts]
@@ -29,7 +30,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/bench/run.py", "/examples", "/docs", "/CHANGELOG.md"]
+include = ["/src", "/tests", "/bench/run.py", "/examples", "/docs/letter.svg", "/CHANGELOG.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/acrostic_decipher"]

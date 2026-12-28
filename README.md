@@ -2,21 +2,33 @@
 
 Finds messages hidden in the first letters of a text, and tells you how likely each one is to be a coincidence.
 
+![A letter splits into one row per sentence, a frame closes around the first letters, and they read ESCAPE SUNDAY](https://raw.githubusercontent.com/jasperan/acrostic-decipher/main/docs/demo.gif)
+
+[Watch the film, 58 seconds](https://github.com/jasperan/acrostic-decipher/blob/main/docs/film.mp4)
+
 It is meant for people who have to look at text and wonder: investigators and mail screeners, literary scholars, puzzle
 and CTF players. It needs Python 3.12 or newer and nothing else, and no text leaves your machine.
 
-![acrostic-decipher finds ESCAPE SUNDAY in the first letters of the sentences of a letter](docs/letter.svg)
+![acrostic-decipher finds ESCAPE SUNDAY in the first letters of the sentences of a letter](https://raw.githubusercontent.com/jasperan/acrostic-decipher/main/docs/letter.svg)
 
-That letter is [`examples/letter.txt`](examples/letter.txt). Read it normally first: nothing in it looks odd.
+Give it the whole of *Through the Looking-Glass* and it finds ALICE PLEASANCE LIDDELL at line 4,065: the real Alice, whose
+name Lewis Carroll hid in the last poem.
 
 ## Install
 
 With [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
 
 ```bash
-uv tool install git+https://github.com/jasperan/acrostic-decipher
+uv tool install acrostic-decipher
 # or
-pipx install git+https://github.com/jasperan/acrostic-decipher
+pipx install acrostic-decipher
+```
+
+Then try it on the letter above:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/jasperan/acrostic-decipher/main/examples/letter.txt
+acrostic-decipher letter.txt
 ```
 
 Or run it from a checkout without installing anything:
@@ -57,7 +69,7 @@ The exit status is 0 if something was found, 1 if nothing was, and 2 on an error
 ### From Python
 
 ```bash
-pip install git+https://github.com/jasperan/acrostic-decipher
+pip install acrostic-decipher
 ```
 
 ```python
@@ -74,14 +86,14 @@ decipher(text, by=["word", "line", "sentence", "paragraph"], last=False, thresho
 
 ## What the odds mean
 
-Any long text spells words by accident. The bundled [`examples/random.txt`](examples/random.txt) is 1,000 random
+Any long text spells words by accident. The bundled [`examples/random.txt`](https://github.com/jasperan/acrostic-decipher/blob/main/examples/random.txt) is 1,000 random
 words, and its initials contain *had*, *sit*, *die*, *fist* and *gram*. Listing them would tell you nothing.
 
 So each stretch of letters gets two probabilities: that somebody spelled it on purpose, using a model of English words
 and names, and that it came about by accident, taking letters at random as often as English words start with them.
 Their ratio, corrected for the length of the text and the number of ways it was read, gives an upper estimate of how
 many hits this good to expect by coincidence. Hits above 1 are not shown. The derivation is at the top of
-[`search.py`](src/acrostic_decipher/search.py).
+[`search.py`](https://github.com/jasperan/acrostic-decipher/blob/main/src/acrostic_decipher/search.py).
 
 Real text is not random letters, which matters in two ways:
 
@@ -144,12 +156,12 @@ behind each hit.
 python3 -m unittest discover -s tests
 ```
 
-The package has no dependencies, and a test keeps it that way. See [CHANGELOG.md](CHANGELOG.md) for what changed since
+The package has no dependencies, and a test keeps it that way. See [CHANGELOG.md](https://github.com/jasperan/acrostic-decipher/blob/main/CHANGELOG.md) for what changed since
 0.1, including how to move over.
 
 ## Credits and license
 
-Code: [Apache License 2.0](LICENSE). Word lists, in [`src/acrostic_decipher/data`](src/acrostic_decipher/data):
+Code: [Apache License 2.0](https://github.com/jasperan/acrostic-decipher/blob/main/LICENSE). Word lists, in [`src/acrostic_decipher/data`](https://github.com/jasperan/acrostic-decipher/tree/main/src/acrostic_decipher/data):
 
 - `words.txt`: the free top 5,000 list of [wordfrequency.info](https://www.wordfrequency.info), edited
 - `rare_words.txt`: [dwyl/english-words](https://github.com/dwyl/english-words)
