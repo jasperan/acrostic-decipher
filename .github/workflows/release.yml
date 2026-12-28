@@ -1,0 +1,47 @@
+name: release
+
+# Pushing a tag such as v1.0.1 tests, builds and uploads to PyPI. The project needs a trusted
+# publisher there: this repository, workflow release.yml, environment pypi.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: The tag must match the package version
+        run: |
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+          grep -qx "__version__ = '${GITHUB_REF_NAME#v}'" src/acrostic_decipher/__init__.py
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
