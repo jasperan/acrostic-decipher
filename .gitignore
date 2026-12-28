@@ -144,3 +144,6 @@ findings.md
 progress.md
 .playwright-mcp/
 content/
+
+# Benchmark downloads
+bench/.cache/

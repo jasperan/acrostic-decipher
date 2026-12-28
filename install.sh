@@ -1,84 +1,34 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
-# ============================================================
-# acrostic-decipher — One-Command Installer
+# Get a copy of acrostic-decipher, or update the one you have. Needs git and Python 3.12+.
 #
-# Usage:
 #   curl -fsSL https://raw.githubusercontent.com/jasperan/acrostic-decipher/main/install.sh | bash
 #
-# Override install location:
-#   PROJECT_DIR=/opt/myapp curl -fsSL ... | bash
-# ============================================================
+# To choose the directory, set PROJECT_DIR for bash, not for curl:
+#   curl -fsSL .../install.sh | PROJECT_DIR=~/tools/acrostic-decipher bash
+set -euo pipefail
 
-REPO_URL="https://github.com/jasperan/acrostic-decipher.git"
-PROJECT="acrostic-decipher"
-BRANCH="main"
-INSTALL_DIR="${PROJECT_DIR:-$(pwd)/$PROJECT}"
+repo_url="${REPO_URL:-https://github.com/jasperan/acrostic-decipher.git}"
+dir="${PROJECT_DIR:-$PWD/acrostic-decipher}"
 
-# ── Colors ──────────────────────────────────────────────────
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-CYAN='\033[0;36m'
-BOLD='\033[1m'
-NC='\033[0m'
-
-info()    { echo -e "${BLUE}→${NC} $1"; }
-success() { echo -e "${GREEN}✓${NC} $1"; }
-warn()    { echo -e "${YELLOW}!${NC} $1"; }
-fail()    { echo -e "${RED}✗ $1${NC}"; exit 1; }
-command_exists() { command -v "$1" &>/dev/null; }
-
-print_banner() {
-    echo ""
-    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "${BOLD}  acrostic-decipher${NC}"
-    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo ""
-}
-
-clone_repo() {
-    if [ -d "$INSTALL_DIR" ]; then
-        warn "Directory $INSTALL_DIR already exists"
-        info "Pulling latest changes..."
-        (cd "$INSTALL_DIR" && git pull origin "$BRANCH" 2>/dev/null) || true
-    else
-        info "Cloning repository..."
-        git clone --depth 1 -b "$BRANCH" "$REPO_URL" "$INSTALL_DIR" || fail "Clone failed. Check your internet connection."
-    fi
-    success "Repository ready at $INSTALL_DIR"
-}
-
-check_prereqs() {
-    info "Checking prerequisites..."
-    command_exists git || fail "Git is required — https://git-scm.com/"
-    success "Git $(git --version | cut -d' ' -f3)"
-}
-
-install_deps() {
-    cd "$INSTALL_DIR"
-    success "No additional dependencies to install"
-}
+fail() { echo "install.sh: $1" >&2; exit 1; }
 
 main() {
-    print_banner
-    check_prereqs
-    clone_repo
-    install_deps
-    print_done
+    command -v git >/dev/null || fail "git is required: https://git-scm.com/"
+    command -v python3 >/dev/null || fail "Python 3.12 or newer is required: https://www.python.org/"
+    python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' \
+        || fail "Python 3.12 or newer is required, but python3 is $(python3 -V 2>&1 | cut -d' ' -f2)"
+
+    if [ -d "$dir/.git" ]; then
+        git -C "$dir" pull --ff-only || fail "could not update $dir"
+    elif [ -e "$dir" ]; then
+        fail "$dir exists and is not a git checkout"
+    else
+        git clone --depth 1 "$repo_url" "$dir" || fail "could not clone $repo_url"
+    fi
+
+    echo
+    echo "Ready. Try it:"
+    echo "  python3 \"$dir/src/main.py\" \"$dir/examples/letter.txt\""
 }
 
-print_done() {
-    echo ""
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "  ${BOLD}Installation complete!${NC}"
-    echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo ""
-    echo -e "  ${BOLD}Location:${NC}  $INSTALL_DIR"
-    echo -e "  ${BOLD}Next:${NC}     See README.md for usage instructions"
-    echo ""
-}
-
-main "$@"
+main
