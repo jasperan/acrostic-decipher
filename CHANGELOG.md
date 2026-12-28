@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-28)
 
 The tool now reports messages with the odds that they are a coincidence, instead of every dictionary word that
 happens to occur.
