@@ -1,10 +1,11 @@
 import sys
+import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
-from acrostic_decipher import read  # noqa: E402
+from acrostic_decipher import read
 
 
 def letters(text, unit, last=False):
@@ -31,7 +32,10 @@ class ReadingsTest(unittest.TestCase):
         self.assertEqual(letters('Dear Mum,\n\nAll is well.', 'sentence'), 'da')
 
     def test_paragraphs(self):
-        self.assertEqual(letters('Ann\nate\n \nBob\r\n\r\nCat', 'paragraph'), 'abc')
+        for newline in '\n', '\r\n', '\r':
+            text = 'Ann\nate\n \nBob\n\nCat'.replace('\n', newline)
+            self.assertEqual(letters(text, 'paragraph'), 'abc')
+            self.assertEqual(letters(text, 'line'), 'aabc')
 
     def test_last_letters(self):
         text = "The end, (really)!\nIt's café 9."
@@ -43,6 +47,15 @@ class ReadingsTest(unittest.TestCase):
 
     def test_other_alphabets(self):
         self.assertEqual(letters('Привет Ёжик', 'word'), 'пе')
+
+    def test_vowel_points_do_not_split_words(self):
+        self.assertEqual(letters('שָׁלוֹם עוֹלָם', 'word'), 'שע')
+        self.assertEqual(letters('كِتَابٌ جَدِيدٌ', 'word'), 'كج')
+
+    def test_a_long_run_of_dots_is_read_in_linear_time(self):
+        started = time.perf_counter()
+        self.assertEqual(letters('One ' + '.' * 200_000 + 'x two. Three', 'sentence'), 'ot')
+        self.assertLess(time.perf_counter() - started, 5)
 
     def test_letter_spaced_print_is_not_read_as_words(self):
         self.assertEqual(letters('C H A P T E R one', 'word'), 'o')

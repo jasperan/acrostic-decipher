@@ -33,7 +33,7 @@ class CliTest(unittest.TestCase):
 
     def test_word_messages_are_marked_in_the_text(self):
         proc = run(stdin=b'He said: big rain in north Glasgow, my old "new" exhaust yesterday.')
-        self.assertIn('[b]ig [r]ain [i]n [n]orth [G]lasgow [m]y [o]ld [n]ew [e]xhaust [y]esterday',
+        self.assertIn('[b]ig [r]ain [i]n [n]orth [G]lasgow, [m]y [o]ld "[n]ew" [e]xhaust [y]esterday.',
                       proc.stdout.decode())
 
     def test_a_bad_file_does_not_stop_the_others(self):
@@ -53,14 +53,31 @@ class CliTest(unittest.TestCase):
         self.assertEqual(
             {k: record[k] for k in ('file', 'message', 'unit', 'letter', 'line')},
             {'file': LETTER, 'message': 'ESCAPE SUNDAY', 'unit': 'sentence', 'letter': 'first', 'line': 3})
-        text = Path(LETTER).read_text(encoding='utf-8')
-        self.assertEqual(''.join(text[p] for p in record['positions']), 'ESCAPESUNDAY')
+
+    def test_json_positions_index_the_original_text(self):
+        for newline in '\n', '\r\n', '\r':
+            text = Path(LETTER).read_text(encoding='utf-8').replace('\n', newline)
+            record = json.loads(run('--json', stdin=text.encode()).stdout)
+            self.assertEqual(''.join(text[p] for p in record['positions']), 'ESCAPESUNDAY')
+            self.assertEqual(record['line'], 3)
 
     def test_encodings(self):
         text = 'Élan\nsome\ncafé\nants\npark\nevery\ntown\nold\nnight\nice\ngold\nhat\nten\n'
-        for encoding in 'utf-8', 'utf-8-sig', 'utf-16', 'cp1252':
+        for encoding in 'utf-8', 'utf-8-sig', 'utf-16', 'utf-32', 'cp1252':
             with self.subTest(encoding):
                 self.assertIn(b'ESCAPE TONIGHT', run('--by', 'lines', stdin=text.encode(encoding)).stdout)
+
+    def test_encoding_option(self):
+        text = 'Привет Ёжик'.encode('cp1251')
+        out = run('--letters', '--by', 'word', '--encoding', 'cp1251', stdin=text).stdout.decode()
+        self.assertIn('пе\n', out)
+        self.assertEqual(run('--encoding', 'utf-8', stdin=text).returncode, 2)
+        self.assertEqual(run('--encoding', 'nonsense', stdin=text).returncode, 2)
+
+    def test_file_names_cannot_send_control_sequences_either(self):
+        proc = run('no\x1b]0;b\x07such')
+        self.assertIn(b'no\\x1b]0;b\\x07such: No such file', proc.stderr)
+        self.assertNotIn(b'\x1b', proc.stderr)
 
     def test_text_cannot_send_control_sequences_to_the_terminal(self):
         text = Path(LETTER).read_text(encoding='utf-8').replace('fine', '\x1b]52;c;AAAA\x07\u202efine\x9b2J')
@@ -83,6 +100,9 @@ class CliTest(unittest.TestCase):
         out = run(stdin=b'Xylophones quietly jam').stdout.decode()
         self.assertIn('no hidden message found in 3 words, 1 line', out)
         self.assertIn('first of every word       xqj\n', out)
+        poem = '\n'.join(f'{c}. xx' for c in 'olga')
+        self.assertIn('Closest: OLGA, first letter of every line. Expect up to ',
+                      run('--by', 'line', stdin=poem.encode()).stdout.decode())
         self.assertIn('--letters', run(RANDOM).stdout.decode())
         self.assertIn('no letters to read', run(stdin=b' 12 \n').stdout.decode())
 

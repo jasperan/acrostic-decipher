@@ -10,17 +10,20 @@ from functools import lru_cache
 UNITS = ('word', 'line', 'sentence', 'paragraph')
 
 # A run of letters, allowing inner apostrophes and hyphens ("don't", "well-known"),
-# combining accents, and the invisible characters that word processors leave behind.
+# accents and vowel points (Latin, Hebrew, Arabic), and the invisible characters that word processors leave behind.
 _WORD = re.compile(
-    r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f\u00ad\u200b-\u200d\u2060]|['\u2019-](?=[^\W\d_]))*"
+    r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u00ad\u200b-\u200d\u2060]"
+    r"|['\u2019-](?=[^\W\d_]))*"
 )
 _SPELLED_OUT = 3
 _LINE = re.compile(r'[^\n\r\u2028]+')
-_PARAGRAPH_BREAK = re.compile(r'(?:\r\n?|\n)[^\S\r\n]*(?:\r\n?|\n)\s*|\u2029')
-_SENTENCE_END = re.compile(r'[.!?\u2026]+["\'\u201d\u2019)\]]*(?=\s)')
+_NEWLINE = r'(?:\r\n|\r(?!\n)|\n)'
+_PARAGRAPH_BREAK = re.compile(rf'{_NEWLINE}[^\S\r\n]*{_NEWLINE}\s*|\u2029')
+# The lookbehind keeps a long run of dots from being tried again from each of its dots.
+_SENTENCE_END = re.compile(r'(?<![.!?\u2026\u061f])[.!?\u2026\u061f]+["\'\u201d\u2019)\]]*(?=\s)')
 _NEXT_CHAR = re.compile(r'\S')
 _ABBREVIATIONS = frozenset(
-    'mr mrs ms dr prof st rev hon capt col gen lt sgt jr sr vs etc no vol pp fig ed al inc ltd co'.split()
+    ['mr', 'mrs', 'ms', 'dr', 'prof', 'st', 'rev', 'hon', 'capt', 'col', 'gen', 'lt', 'sgt', 'jr', 'sr', 'vs', 'etc', 'no', 'vol', 'pp', 'fig', 'ed', 'al', 'inc', 'ltd', 'co']
 )
 # Letters that Unicode does not decompose into a base letter plus an accent.
 _BASE_LETTER = {'æ': 'a', 'œ': 'o', 'ø': 'o', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 't', 'ı': 'i'}

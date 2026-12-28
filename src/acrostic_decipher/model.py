@@ -8,7 +8,7 @@ messages sum to at most 1. `search.py` relies on that to turn a score into a bou
 
 from collections import Counter
 from collections.abc import Iterable
-from functools import lru_cache
+from functools import cache, lru_cache
 from importlib import resources
 from math import log2
 
@@ -16,7 +16,6 @@ from acrostic_decipher.readings import fold_word
 
 CONTINUE = 0.75
 FOLLOWS = 0.4
-MAX_WORD = 15
 MIN_UNKNOWN = 3
 
 _COMMON, _UNKNOWN = 0.62, 0.07
@@ -27,7 +26,7 @@ _RARE, _EXPECTED = 0.05, 0.05
 def parse_words(text: str) -> list[str]:
     """Read a word list: one word per line, '#' starts a comment line."""
     folded = (fold_word(line) for line in text.splitlines() if not line.startswith('#'))
-    return list(dict.fromkeys(word for word in folded if 0 < len(word) <= MAX_WORD))
+    return list(dict.fromkeys(word for word in folded if word))
 
 
 def _bundled(name: str) -> list[str]:
@@ -118,6 +117,12 @@ class Vocabulary:
         '^' stands for the start of the word and '$' for its end.
         """
         return self._spelling.bits(before, letter)
+
+
+@cache
+def default_vocabulary() -> Vocabulary:
+    """The bundled vocabulary, loaded once per process."""
+    return Vocabulary.english()
 
 
 class _Spelling:

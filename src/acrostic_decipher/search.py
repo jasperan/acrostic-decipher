@@ -4,10 +4,12 @@ Every stretch of letters is scored by a likelihood ratio, in bits:
 
     log2 P(letters | somebody wrote a message) - log2 P(letters | ordinary text)
 
-By Markov's inequality, ordinary text reaches a ratio of R at any given starting point with probability
+Ordinary text is taken to be letters drawn independently, at the rate at which words start with them.
+By Markov's inequality, such text reaches a ratio of R at any given starting point with probability
 at most 1/R. With n starting points and k readings of the same text, a stretch with ratio R is therefore
 expected at most k * n / R times by accident. That number is `Message.chance`, and it is what the
-threshold applies to.
+threshold applies to. Real text is not random letters. On prose the estimate is far too high, which is
+the safe side (`bench/run.py` measures it); on text with a regular structure it can be too low.
 """
 
 from collections import Counter
@@ -15,7 +17,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from math import log2
 
-from acrostic_decipher.model import CONTINUE, MIN_UNKNOWN, Vocabulary
+from acrostic_decipher.model import CONTINUE, MIN_UNKNOWN, Vocabulary, default_vocabulary
 from acrostic_decipher.readings import UNITS, Reading, read
 
 DEFAULT_THRESHOLD = 1.0
@@ -24,6 +26,9 @@ _ONE_MORE_WORD = log2(CONTINUE)
 _NO_MORE_WORDS = log2((1 - CONTINUE) / CONTINUE)
 # Words at either edge of a message must earn this many bits, or they are cut as accidental.
 _EDGE_BITS = 2
+# A message ends where continuing would lose this many bits. Without a limit, a strong message would run
+# through the ordinary text behind it and swallow the next message.
+_MAX_DROP = 6
 # How many letters of typical English the letter counts of the text itself are weighed against.
 _PRIOR_LETTERS = 400
 # Shorter readings cannot hold anything convincing; searching them would only dilute the odds.
@@ -82,25 +87,31 @@ def _best_words(letters: str, surprise: list[float], vocabulary: Vocabulary) -> 
     one_more_word = _ONE_MORE_WORD + vocabulary.word_cost
     spell = vocabulary.unknown_letter
     score = [0.0] * (size + 1)
+    peak = [0.0] * (size + 1)
     word_start = [-1] * (size + 1)
     unknown, unknown_from = _NEVER, 0
 
     for i in range(size + 1):
         if i - unknown_from >= MIN_UNKNOWN:
             total = unknown + spell(letters[i - 2:i], '$')
-            if total > score[i]:
+            if total > score[i] and total > peak[unknown_from] - _MAX_DROP:
                 score[i], word_start[i] = total, unknown_from
+                peak[i] = max(total, peak[unknown_from])
         if i == size:
             break
 
         before = letters[word_start[i]:i] if word_start[i] >= 0 else '^'
         follows = pair_bits.get(before, {})
+        lowest = peak[i] - _MAX_DROP
         here = score[i] + one_more_word - surprise[i]
         longest = min(max_word, size - i) if letters[i:i + 3] in prefixes else min(2, size - i)
         for end in range(i + 1, i + longest + 1):
             word = letters[i:end]
-            if word in bits and (total := here + follows.get(word, bits[word]) + surprise[end]) > score[end]:
-                score[end], word_start[end] = total, i
+            if word not in bits:
+                continue
+            total = here + follows.get(word, bits[word]) + surprise[end]
+            if total > score[end] and total > lowest:
+                score[end], word_start[end], peak[end] = total, i, max(total, peak[i])
 
         # An unknown word either starts here or carries on from an earlier letter.
         letter, gain = letters[i], surprise[i + 1] - surprise[i]
@@ -110,6 +121,17 @@ def _best_words(letters: str, surprise: list[float], vocabulary: Vocabulary) -> 
         if started >= unknown:
             unknown, unknown_from = started, i
     return score, word_start
+
+
+def _gain(letters: str, surprise: list[float], vocabulary: Vocabulary, before: str, start: int, end: int) -> float:
+    """Bits that the word at `start:end` adds to a message, coming after the word `before`."""
+    word = letters[start:end]
+    bits = vocabulary.pair_bits.get(before, {}).get(word) or vocabulary.bits.get(word, _NEVER)
+    if len(word) >= MIN_UNKNOWN:
+        padded = f'^^{word}$'
+        spelled = sum(vocabulary.unknown_letter(padded[i - 2:i], padded[i]) for i in range(2, len(padded)))
+        bits = max(bits, vocabulary.unknown_start + spelled)
+    return bits + _ONE_MORE_WORD + vocabulary.word_cost + surprise[end] - surprise[start]
 
 
 def _search(reading: Reading, vocabulary: Vocabulary, readings: int, threshold: float) -> list[Message]:
@@ -131,9 +153,14 @@ def _search(reading: Reading, vocabulary: Vocabulary, readings: int, threshold: 
         words.reverse()
         if any(taken[start:end]):
             continue
+
+        def gain(before: str, word: tuple[int, int]) -> float:
+            return _gain(letters, surprise, vocabulary, before, *word)
+
         gains = [score[stop] - score[begin] for begin, stop in words]
         while len(words) > 1 and gains[0] < _EDGE_BITS:
             del words[0], gains[0]
+            gains[0] = gain('^', words[0])  # It now starts the message instead of following a word.
         while len(words) > 1 and gains[-1] < _EDGE_BITS:
             del words[-1], gains[-1]
         total = sum(gains)
@@ -173,7 +200,7 @@ def decipher(
     readings = read(text, by) + (read(text, by, last=True) if last else [])
     # A poem with one sentence per line reads the same both ways; count and report it once.
     distinct = list({(r.last, r.letters): r for r in readings if len(r.letters) >= _MIN_LETTERS}.values())
-    vocabulary = vocabulary or Vocabulary.english()
+    vocabulary = vocabulary or default_vocabulary()
     found = [m for r in distinct for m in _search(r, vocabulary, len(distinct), threshold)]
     found.sort(key=lambda m: m.chance)
     # Lines and sentences often start together. Keep the better of two hits on the same letters.

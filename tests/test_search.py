@@ -2,12 +2,15 @@ import random
 import sys
 import unittest
 from itertools import product
+from math import log2
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
 
-from acrostic_decipher import Vocabulary, decipher, parse_words  # noqa: E402
+from acrostic_decipher import Vocabulary, decipher, parse_words, read
+from acrostic_decipher.model import CONTINUE
+from acrostic_decipher.search import _surprise
 
 ENGLISH = Vocabulary.english()
 FILLER = {
@@ -45,6 +48,33 @@ class SearchTest(unittest.TestCase):
         found = decipher(text, vocabulary=ENGLISH)
         self.assertEqual([m.text for m in found], ['BRING THE MONEY TONIGHT'])
         self.assertEqual(''.join(text[p] for p in found[0].positions), 'bringthemoneytonight')
+
+    def test_chance_is_the_score_of_the_reported_words_alone(self):
+        # "wait" is cut from the front, so "until" must be scored as the first word, not as one that follows.
+        rng = random.Random(0)
+        letters, weights = zip(*ENGLISH.initials.items())
+        checked = 0
+        for phrase in ('wait until sunday', 'stay away', 'they took my passport away', 'meet me tonight') * 10:
+            noise = [spell(''.join(rng.choices(letters, weights, k=80))) for _ in range(2)]
+            text = f'{noise[0]} {spell(phrase)} {noise[1]}'
+            [reading] = read(text, ['word'])
+            surprise = _surprise(reading.letters, ENGLISH.initials)
+            for message in decipher(text, by=['word'], vocabulary=ENGLISH):
+                words = message.text.lower().split()
+                if any(word not in ENGLISH.bits for word in words):
+                    continue
+                start = reading.positions.index(message.positions[0])
+                score = surprise[start + len(message.positions)] - surprise[start] + log2(1 - CONTINUE)
+                score += (len(words) - 1) * log2(CONTINUE)
+                for before, word in zip(['^', *words], words):
+                    score += ENGLISH.word_cost + ENGLISH.pair_bits.get(before, {}).get(word, ENGLISH.bits[word])
+                self.assertAlmostEqual(log2(message.chance), log2(len(reading.letters)) - score, places=6)
+                checked += 1
+        self.assertGreater(checked, 20)
+
+    def test_two_messages_close_together(self):
+        text = f"{spell('they are watching the station')} quiet zebras jump. {spell('meet me tonight')}"
+        self.assertEqual(sorted(find(text, by=['word'])), ['MEET ME TONIGHT', 'THEY ARE WATCHING THE STATION'])
 
     def test_last_letters_only_on_request(self):
         text = 'web car hi man bag alarm else spoon camp'

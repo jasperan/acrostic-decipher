@@ -4,6 +4,7 @@ import argparse
 import codecs
 import json
 import os
+import re
 import shutil
 import sys
 import unicodedata
@@ -18,6 +19,9 @@ from acrostic_decipher.search import DEFAULT_THRESHOLD, Message, decipher
 FOUND, NOT_FOUND, FAILED = 0, 1, 2
 # A text with at most this many words is short enough to print its letters unasked.
 _SHOW_LETTERS = 60
+# For such a text, also show the best candidates below the threshold, if they are not hopeless.
+_NEAR_MISS = 50
+_CHUNK = re.compile(r'\S+')
 _EXAMPLES = """\
 examples:
   acrostic-decipher letter.txt            read one file
@@ -35,6 +39,10 @@ class InputError(Exception):
     """A file that cannot be read as text."""
 
 
+def _complain(message: str) -> None:
+    print(f'acrostic-decipher: {_inert(message)}', file=sys.stderr)
+
+
 def _comma_list(value: str) -> list[str]:
     return [item for part in value.split(',') if (item := part.strip())]
 
@@ -47,6 +55,13 @@ def _units(value: str) -> list[str]:
     if not units:
         raise argparse.ArgumentTypeError(f'expected one or more of {", ".join(UNITS)}')
     return units
+
+
+def _encoding(value: str) -> str:
+    try:
+        return codecs.lookup(value).name
+    except LookupError:
+        raise argparse.ArgumentTypeError(f'unknown encoding {value!r}') from None
 
 
 def _positive(value: str) -> float:
@@ -82,33 +97,47 @@ def _parser() -> argparse.ArgumentParser:
         '--threshold', type=_positive, default=DEFAULT_THRESHOLD, metavar='N',
         help='report messages expected at most N times per text by coincidence; lower is stricter '
              '(default: %(default)g)')
-    parser.add_argument('--letters', action='store_true', help='print the letters of every reading and stop')
-    parser.add_argument('--json', action='store_true', help='print one JSON object per message')
+    parser.add_argument(
+        '--encoding', type=_encoding, metavar='NAME',
+        help='encoding of the text, such as cp1251 (default: UTF-8, else Windows-1252)')
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--letters', action='store_true', help='print the letters of every reading and stop')
+    output.add_argument('--json', action='store_true', help='print one JSON object per message')
     parser.add_argument('--color', choices=('auto', 'always', 'never'), default='auto', help='default: auto')
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     return parser
 
 
-def _decode(data: bytes) -> str:
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return data.decode('utf-16', errors='replace')
+def _decode(data: bytes, encoding: str | None) -> str:
+    if encoding:
+        try:
+            return data.decode(encoding)
+        except UnicodeError as error:
+            raise InputError(f'this is not {encoding} text') from error
+    # The UTF-32 marks come first, because one of them starts with a UTF-16 mark.
+    for marks, name in (
+        ((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE), 'utf-32'), ((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE), 'utf-16'),
+    ):
+        if data.startswith(marks):
+            return data.decode(name, errors='replace')
     if b'\0' in data:
-        raise InputError('this is not a text file')
+        raise InputError('this is not a text file (if it is, name its --encoding)')
     try:
         return data.decode('utf-8-sig')
     except UnicodeDecodeError:
-        # Not UTF-8: in practice an old Windows or Latin-1 file.
         return data.decode('cp1252', errors='replace')
 
 
-def _read_text(path: str) -> str:
+def _read_text(path: str, encoding: str | None = None) -> str:
     try:
         if path == '-':
-            return _decode(sys.stdin.buffer.read())
-        with open(path, 'rb') as file:
-            return _decode(file.read())
+            data = sys.stdin.buffer.read()
+        else:
+            with open(path, 'rb') as file:
+                data = file.read()
     except OSError as error:
         raise InputError(error.strerror or str(error)) from error
+    return _decode(data, encoding)
 
 
 def _inert(text: str) -> str:
@@ -119,15 +148,17 @@ def _inert(text: str) -> str:
     )
 
 
+def _line_number(text: str, at: int) -> int:
+    return 1 + text.count('\n', 0, at) + text.count('\r', 0, at) - text.count('\r\n', 0, at)
+
+
 def _flat(text: str) -> str:
     return _inert(' '.join(text.split()))
 
 
 def _odds(chance: float) -> str:
     if chance > 1:
-        return f'Weak. Expect up to {chance:,.0f} as good by coincidence in a text like this.'
-    if chance > 0.5:
-        return 'Weak. This could easily be a coincidence.'
+        return f'Expect up to {chance:,.0f} as good by coincidence in a text like this.'
     weak = 'Weak. ' if chance > 0.1 else ''
     against = 1 / chance
     if against >= 1e12:
@@ -136,7 +167,7 @@ def _odds(chance: float) -> str:
         if against >= size:
             amount = float(f'{against / size:.2g}')
             return f'{weak}Odds of a coincidence: at most 1 in {amount:,.{0 if amount >= 10 else 1}f}{name}.'
-    raise AssertionError('unreachable: chance is at most 0.5 here')
+    raise AssertionError('unreachable: chance is at most 1 here')
 
 
 class _Report:
@@ -149,8 +180,8 @@ class _Report:
         return f'\033[{code}m{text}\033[0m' if self._color else text
 
     def message(self, text: str, message: Message) -> None:
-        first_line = text.count('\n', 0, message.positions[0]) + 1
-        last_line = text.count('\n', 0, message.positions[-1]) + 1
+        first_line = _line_number(text, message.positions[0])
+        last_line = _line_number(text, message.positions[-1])
         where = f'line {first_line}' if first_line == last_line else f'lines {first_line}-{last_line}'
         end = 'Last' if message.last else 'First'
         print(f'  {self._style("1;32", _inert(message.text))}', file=self._out)
@@ -163,25 +194,32 @@ class _Report:
 
     def _passage(self, text: str, message: Message) -> None:
         """Quote the passage with the letters of the message marked."""
-        row, used = [], 0
-        for (start, stop), at in zip(message.spans, message.positions):
-            before, after = _inert(text[start:at]), _inert(text[at + 1:stop])
-            size = len(before) + len(after) + 3
+        start, stop = message.spans[0][0], message.spans[-1][1]
+        while start and not text[start - 1].isspace():
+            start -= 1
+        while stop < len(text) and not text[stop].isspace():
+            stop += 1
+        marked = set(message.positions)
+        row, used = '', 0
+        for chunk in _CHUNK.finditer(text, start, stop):
+            word, size = '', 0
+            for at in range(*chunk.span()):
+                char = _inert(text[at])
+                word += self._style('1;32', f'[{char}]') if at in marked else char
+                size += len(char) + 2 * (at in marked)
             if row and used + 1 + size > self._width - 4:
-                print('    ' + ' '.join(row), file=self._out)
-                row, used = [], 0
-            used += size + bool(row)
-            row.append(before + self._style('1;32', f'[{_inert(text[at])}]') + after)
-        print('    ' + ' '.join(row), file=self._out)
+                print(f'    {row}', file=self._out)
+                row, used = '', 0
+            row += f' {word}' if row else word
+            used += size + 1
+        print(f'    {row}', file=self._out)
 
     def _table(self, text: str, message: Message) -> None:
         """List the units, one per row, behind the letter that each of them contributes."""
-        number = len(str(text.count('\n', 0, message.positions[-1]) + 1))
+        number = len(str(_line_number(text, message.positions[-1])))
         room = self._width - number - 9
-        line, counted = 1, 0
         for (start, stop), at in zip(message.spans, message.positions):
-            line += text.count('\n', counted, start)
-            counted = start
+            line = _line_number(text, start)
             quote = _flat(text[start:stop])
             if len(quote) > room:
                 quote = '…' + quote[-room + 1:] if message.last else quote[:room - 1] + '…'
@@ -199,15 +237,21 @@ def _letters(readings: Iterable[Reading]) -> str:
         f'  {f"{'last' if r.last else 'first'} of every {r.unit}":26}{_inert(r.letters)}' for r in readings)
 
 
-def _nothing_found(name: str, readings: list[Reading]) -> str:
+def _nothing_found(name: str, readings: list[Reading], near: list[Message]) -> str:
     if not any(reading.letters for reading in readings):
         return f'{_inert(name)}: there are no letters to read.'
     counts = {reading.unit: len(reading.letters) for reading in readings}
     tried = ', '.join(f'{count:,} {unit}{"" if count == 1 else "s"}' for unit, count in counts.items())
     summary = f'{_inert(name)}: no hidden message found in {tried}.\n'
+    if max(counts.values()) == 1:
+        return summary.rstrip()
     if max(counts.values()) > _SHOW_LETTERS:
         return summary + 'Add --letters to see the letters and judge for yourself.'
-    return summary + 'Judge for yourself:\n' + _letters(r for r in readings if len(r.letters) > 1)
+    summary += 'Judge for yourself:\n' + _letters(r for r in readings if len(r.letters) > 1)
+    for message in near[:3]:
+        summary += (f'\nClosest: {message.text}, {"last" if message.last else "first"} letter of every {message.unit}. '
+                    + _odds(message.chance))
+    return summary
 
 
 def _as_json(name: str, text: str, message: Message) -> dict[str, object]:
@@ -217,7 +261,7 @@ def _as_json(name: str, text: str, message: Message) -> dict[str, object]:
         'chance': message.chance,
         'letter': 'last' if message.last else 'first',
         'unit': message.unit,
-        'line': text.count('\n', 0, message.positions[0]) + 1,
+        'line': _line_number(text, message.positions[0]),
         'positions': message.positions,
     }
 
@@ -244,9 +288,9 @@ def _run(args: argparse.Namespace) -> int:
     for path in args.files or ['-']:
         name = '(standard input)' if path == '-' else path
         try:
-            text = _read_text(path).replace('\r\n', '\n')
+            text = _read_text(path, args.encoding)
         except InputError as error:
-            print(f'acrostic-decipher: {name}: {error}', file=sys.stderr)
+            _complain(f'{name}: {error}')
             failed = True
             continue
         texts += 1
@@ -259,14 +303,18 @@ def _run(args: argparse.Namespace) -> int:
         hits += bool(messages)
         if args.json:
             for message in messages:
-                print(json.dumps(_as_json(name, text, message), ensure_ascii=False))
+                print(json.dumps(_as_json(name, text, message)))
         elif messages:
             print(f'{_inert(name)}\n')
             for message in messages:
                 report.message(text, message)
                 print()
         elif len(args.files) <= 1:
-            print(_nothing_found(name, _readings(text, by, args.last)))
+            readings = _readings(text, by, args.last)
+            near = []
+            if max(len(reading.letters) for reading in readings) <= _SHOW_LETTERS:
+                near = decipher(text, by=by, last=args.last, threshold=_NEAR_MISS, vocabulary=vocabulary)
+            print(_nothing_found(name, readings, near))
 
     if args.letters:
         return FAILED if failed else FOUND
@@ -280,7 +328,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.files and sys.stdin.isatty():
         parser.print_usage(sys.stderr)
-        print("acrostic-decipher: no text given: name a file or pipe one in (see --help)", file=sys.stderr)
+        _complain('no text given: name a file or pipe one in (see --help)')
         return FAILED
     for stream in sys.stdout, sys.stderr:
         stream.reconfigure(errors='backslashreplace')
@@ -289,7 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.flush()
         return status
     except InputError as error:
-        print(f'acrostic-decipher: {error}', file=sys.stderr)
+        _complain(str(error))
         return FAILED
     except KeyboardInterrupt:
         return 130
